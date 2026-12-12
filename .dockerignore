@@ -1,0 +1,12 @@
+.git
+.env
+compose.override.yml
+node_modules
+dist
+**/__pycache__
+.pytest_cache
+.venv
+test-results
+playwright-report
+TestResults
+docs

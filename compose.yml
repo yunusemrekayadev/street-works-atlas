@@ -1,0 +1,65 @@
+name: street-works-atlas
+services:
+  db:
+    image: postgis/postgis:17-3.6-alpine
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: atlas
+    volumes:
+      - atlas-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U atlas -d atlas"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  init:
+    image: postgis/postgis:17-3.6-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGUSER: atlas
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGHOST: db
+      PGDATABASE: atlas
+      ATLAS_READER_PASSWORD: ${ATLAS_READER_PASSWORD:?Set ATLAS_READER_PASSWORD in .env}
+    volumes:
+      - ./db:/migration:ro
+    entrypoint: [psql, -X, -v, ON_ERROR_STOP=1, --single-transaction, -f, /migration/schema.sql, -f, /migration/demo.sql, -f, /migration/reader.sql]
+  app:
+    image: street-works-atlas:local
+    build:
+      context: .
+      target: runtime
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      PGUSER: atlas_reader
+      PGPASSWORD: ${ATLAS_READER_PASSWORD:?Set ATLAS_READER_PASSWORD in .env}
+      PGHOST: db
+      PGDATABASE: atlas
+    ports:
+      - "127.0.0.1:${ATLAS_PORT:-4213}:8000"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  verify:
+    build:
+      context: .
+      target: verify
+    profiles: [verify]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      PGUSER: atlas_reader
+      PGPASSWORD: ${ATLAS_READER_PASSWORD:?Set ATLAS_READER_PASSWORD in .env}
+      PGHOST: db
+      PGDATABASE: atlas
+      ATLAS_TEST_ADMIN_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+volumes:
+  atlas-data:
